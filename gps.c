@@ -2,7 +2,8 @@
  * gps.c -- GPS voor de Cardputer Zero met een u-blox M8 ontvanger.
  *
  * Toont GPS-coordinaten, datum en tijd in een compact ncurses-venster
- * (44x10, passend op het 45x10-scherm van de Cardputer).
+ * (44x8, passend op het 45x10-scherm van de Cardputer), met de titel
+ * "GPS Cardputer" in een uitsparing in de bovenlijn.
  *
  * GPS-bron: een u-blox M8 (UBX-M8030) aan de USB-A poort van de
  * Cardputer.  Die poort werkt alleen in Host-mode (schuifschakelaar);
@@ -376,9 +377,9 @@ static void gps_source_poll(struct gps_state *state, struct gps_source *src)
 static void draw_screen(const struct gps_state *state)
 {
     /* Het Cardputer-scherm is 45x10 tekens (stty size: "10 45"); het
-     * venster is 44x10 zodat het net met een marge past. */
+     * venster is 44x8 zodat het ruim past. */
     const int W = 44;
-    const int H = 10;
+    const int H = 8;
     int value_pair;
     WINDOW *win;
 
@@ -407,43 +408,30 @@ static void draw_screen(const struct gps_state *state)
         return;
     box(win, 0, 0);
 
+    /* Titel in een uitsparing in de bovenlijn, gecentreerd. */
     wattron(win, COLOR_PAIR(PAIR_LABEL) | A_BOLD);
-    mvwprintw(win, 1, 2, "GPS Cardputer");
+    mvwprintw(win, 0, (W - 15) / 2, " GPS Cardputer ");
     wattroff(win, COLOR_PAIR(PAIR_LABEL) | A_BOLD);
 
     wattron(win, COLOR_PAIR(PAIR_LABEL));
-    mvwprintw(win, 2, 2, "Status        :");
-    mvwprintw(win, 3, 2, "Breedtegraad  :");
-    mvwprintw(win, 4, 2, "Lengtegraad   :");
-    mvwprintw(win, 5, 2, "Datum         :");
-    mvwprintw(win, 6, 2, "Tijd (lok/UTC):");
-    mvwprintw(win, 7, 2, "Fix           :");
+    mvwprintw(win, 1, 2, "Status        :");
+    mvwprintw(win, 2, 2, "Breedtegraad  :");
+    mvwprintw(win, 3, 2, "Lengtegraad   :");
+    mvwprintw(win, 4, 2, "Datum         :");
+    mvwprintw(win, 5, 2, "Tijd (lok/UTC):");
     wattroff(win, COLOR_PAIR(PAIR_LABEL));
 
     wattron(win, COLOR_PAIR(value_pair));
-    mvwprintw(win, 2, 16, "%.27s", state->status);
+    mvwprintw(win, 1, 16, "%.27s", state->status);
     if (state->have_fix) {
-        mvwprintw(win, 3, 16, "%9.6f %s", fabs(state->latitude),
+        mvwprintw(win, 2, 16, "%9.6f %s", fabs(state->latitude),
                   state->latitude >= 0.0 ? "NB" : "ZB");
-        mvwprintw(win, 4, 16, "%9.6f %s", fabs(state->longitude),
+        mvwprintw(win, 3, 16, "%9.6f %s", fabs(state->longitude),
                   state->longitude >= 0.0 ? "OL" : "WL");
     } else {
+        mvwprintw(win, 2, 16, "(geen fix)");
         mvwprintw(win, 3, 16, "(geen fix)");
-        mvwprintw(win, 4, 16, "(geen fix)");
     }
-
-    if (state->simulated)
-        mvwprintw(win, 7, 16, "simulatie");
-    else if (!state->port_ok)
-        mvwprintw(win, 7, 16, "geen poort");
-    else if (state->stale)
-        mvwprintw(win, 7, 16, "verouderd");
-    else if (state->have_fix)
-        mvwprintw(win, 7, 16, "geldig");
-    else if (state->last_rmc > 0)
-        mvwprintw(win, 7, 16, "geen fix");
-    else
-        mvwprintw(win, 7, 16, "wachten...");
     wattroff(win, COLOR_PAIR(value_pair));
 
     if (state->have_time) {
@@ -454,37 +442,33 @@ static void draw_screen(const struct gps_state *state)
         localtime_r(&state->utc, &local_tm);
         gmtime_r(&state->utc, &utc_tm);
         strftime(buffer, sizeof buffer, "%d-%m-%Y", &local_tm);
-        mvwprintw(win, 5, 16, "%s", buffer);
+        mvwprintw(win, 4, 16, "%s", buffer);
         strftime(buffer, sizeof buffer, "%H:%M:%S", &local_tm);
-        mvwprintw(win, 6, 16, "%s / ", buffer);
+        mvwprintw(win, 5, 16, "%s / ", buffer);
         strftime(buffer, sizeof buffer, "%H:%M:%S", &utc_tm);
         wprintw(win, "%s", buffer);
     } else {
-        mvwprintw(win, 5, 16, "-- -- ----");
-        mvwprintw(win, 6, 16, "--:--:-- / --:--:--");
+        mvwprintw(win, 4, 16, "-- -- ----");
+        mvwprintw(win, 5, 16, "--:--:-- / --:--:--");
     }
 
-    /* Waarschuwings- of inforegel onderin het venster. */
+    /* Waarschuwingsregel; blijft leeg als alles in orde is. */
     if (state->simulated) {
         wattron(win, COLOR_PAIR(PAIR_WARN));
-        mvwprintw(win, 8, 2, "SIMULATIE - geen echte GPS!");
+        mvwprintw(win, 6, 2, "SIMULATIE - geen echte GPS!");
         wattroff(win, COLOR_PAIR(PAIR_WARN));
     } else if (!state->port_ok) {
         wattron(win, COLOR_PAIR(PAIR_ERR));
-        mvwprintw(win, 8, 2, "GPS-poort niet gevonden!");
+        mvwprintw(win, 6, 2, "GPS-poort niet gevonden!");
         wattroff(win, COLOR_PAIR(PAIR_ERR));
     } else if (state->stale) {
         wattron(win, COLOR_PAIR(PAIR_ERR));
-        mvwprintw(win, 8, 2, "GEEN DATA - controleer GPS!");
+        mvwprintw(win, 6, 2, "GEEN DATA - controleer GPS!");
         wattroff(win, COLOR_PAIR(PAIR_ERR));
-    } else {
-        wattron(win, COLOR_PAIR(PAIR_LABEL));
-        mvwprintw(win, 8, 2, "Bron: %.32s", state->device);
-        wattroff(win, COLOR_PAIR(PAIR_LABEL));
     }
 
-    /* Afsluithint op de onderste kaderlijn, om rijen te besparen. */
-    mvwprintw(win, H - 1, 2, " q/ESC = afsluiten ");
+    /* Afsluithint in een uitsparing in de onderlijn, gecentreerd. */
+    mvwprintw(win, H - 1, (W - 19) / 2, " q/ESC = afsluiten ");
 
     wnoutrefresh(win);
     doupdate();
@@ -523,6 +507,9 @@ int main(int argc, char **argv)
         init_pair(PAIR_ERR, COLOR_RED, -1);
     }
 
+    /* Eerste poll vóór het eerste scherm, zodat de beginstand klopt
+     * (anders toont het eerste frame ten onrechte een poortfout). */
+    gps_source_poll(&state, &src);
     draw_screen(&state);
 
     while (running) {

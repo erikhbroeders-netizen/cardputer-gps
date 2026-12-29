@@ -55,7 +55,8 @@ horen bij de uConsole; ze zijn niet bewezen aanwezig op de Cardputer.
 - WiFi is up (`wlan0`, momenteel 192.168.129.58/23) en `sshd` draait;
   SSH-sleutelauthenticatie vanaf de uConsole is ingesteld voor `rogier`.
 - Het beoogde scherm is circa 320×170 pixels. Test de interface via een
-  terminal van 45×10 tekens (`stty size` geeft "10 45"); het venster is 44×10.
+  terminal van 45×10 tekens (`stty size` geeft "10 45"); het venster is 44×8
+  met de titel in een uitsparing in de bovenlijn.
 
 ## Build- en testworkflow
 
