@@ -1,32 +1,47 @@
 # Cardputer GPS
 
-Een native C/ncurses-project voor de M5Stack Cardputer Zero. De uConsole is de
-ontwikkelmachine; ADB kopieert de bron en start het programma op de Cardputer.
+Een native C/ncurses-project voor de M5Stack Cardputer Zero met een
+u-blox M8 GPS-ontvanger. De uConsole is de ontwikkelmachine; in Host-mode
+werkt de verbinding via SSH over WiFi, in Slave-mode via ADB.
 
 ## Huidige staat
 
-`gps.c` draait in **SIMULATIE-modus**: er is onderzoek gedaan naar GPS-
-hardware in de Cardputer Zero en die is niet aangetroffen (niets op I2C,
-USB of `/dev/ttyS0`; de PL011-UART is bezet door Bluetooth). De
-GPS-bron is daarom een duidelijk gelabelde simulatie: `gps_source_poll()`
-genereert nep-$GPRMC-regels die door een **echte NMEA-parser**
-(`nmea_parse_rmc`, met checksum-controle) gaan. Alle getoonde waarden
-zijn nep-data; het scherm meldt dit in geel ("SIMULATIE - geen echte
-GPS!").
+`gps.c` leest **echte GPS-data** van een u-blox M8 (UBX-M8030) aan de
+USB-A poort van de Cardputer. Die poort werkt alleen in **Host-mode**
+(schuifschakelaar rechts/omlaag); de ontvanger verschijnt dan als
+`/dev/ttyACM0` en stuurt NMEA-regels op 1 Hz. Getest met een echte fix
+(50,948937 NB / 4,751006 OL op 29-12-2026).
 
-De parser is herbruikbaar voor een latere echte bron (bijv. een externa
-UART-GPS-module op `/dev/ttyS0`). See `AGENTS.md` voor de
-hardware-bevindingen en de open beslissingen.
+De NMEA-parser (`nmea_parse_rmc`, met checksum-controle) verwerkt
+$--RMC-regels van elke talker. `gps_source_poll()` leest niet-blokkeerend,
+verzamelt complete regels en voert die aan de parser. Het programma
+gaat om met:
+
+- **geen fix** (status V): geel "Zoekt satellieten...";
+- **verouderde data** (geen RMC langer dan 5 s): rode melding;
+- **ontbrekende/verloren poort**: rode melding, met automatische
+  herverbindpoging elke 2 s.
+
+Let op: bij het openen van de poort reset de M8 even (boot-teksten
+`$GNTXT...`); na enkele seconden is de data er weer (hot-start).
+
+Simulatie blijft beschikbaar via `./gps sim` — duidelijk in geel
+gelabeld als SIMULATIE. Een ander apparaatpad kan als argument:
+`./gps /dev/ttyACM1`.
+
+Zie `AGENTS.md` voor de hardware-bevindingen en de workflow.
 
 ## Bestanden
 
 ```text
 ~/Cardputer/C/gps/
-├── gps.c                 # ncurses-UI + NMEA-parser + simulatie
+├── gps.c                 # ncurses-UI + NMEA-parser + seriele bron + simulatie
 ├── test_gps.c            # testharnas voor de parser (make test)
-├── Makefile              # lokale build, test en ADB-targets
-├── adb-build.sh          # pushen en native bouwen op de Cardputer
-├── adb-run.sh            # interactief starten via adb shell -t
+├── Makefile              # lokale build en test
+├── ssh-build.sh          # pushen en native bouwen via SSH (Host-mode)
+├── ssh-run.sh            # interactief starten via SSH (Host-mode)
+├── adb-build.sh          # bouwen via ADB (Slave-mode)
+├── adb-run.sh            # starten via ADB (Slave-mode)
 ├── AGENTS.md             # instructies voor een coding agent
 ├── VIBE-PROJECT.md       # kant-en-klare brief voor een nieuwe Vibe-sessie
 └── reference/
@@ -36,37 +51,36 @@ hardware-bevindingen en de open beslissingen.
 
 ## Snel starten
 
-Vanuit deze map op de uConsole:
+Vanuit deze map op de uConsole (Cardputer in **Host-mode**:)
 
 ```sh
 # Optioneel: lokaal compileren en de parser testen
 make clean && make
 make test
 
-# Native compileren op de Cardputer
-./adb-build.sh
+# Native compileren op de Cardputer (via SSH over WiFi)
+./ssh-build.sh
 
-# Interactie op de Cardputer via een pseudo-terminal
-./adb-run.sh
+# Interactie op de Cardputer via SSH met pty
+./ssh-run.sh
+
+# Simulatie zonder hardware
+./ssh-run.sh sim
 ```
 
 Sluit het programma af met **q** of **ESC**.
 
-De scripts gaan uit van ADB-apparaat `CardputerZero-7a6a3f12` en remote map
-`/home/rogier/Cardputer/C/gps`. Ze zetten `TMPDIR` op
-`/home/rogier/.cache/tmp` en maken die map indien nodig aan. Andere waarden
-kunnen via omgevingsvariabelen worden ingesteld; zie `AGENTS.md`.
+De SSH-scripts gaan uit van `rogier@192.168.129.58` en remote map
+`/home/rogier/Cardputer/C/gps`, met TMPDIR `/home/rogier/.cache/tmp` en
+een terminal van 45×10. Andere waarden kunnen via omgevingsvariabelen
+worden ingesteld (`CARDPUTER_SSH_HOST`, `CARDPUTER_REMOTE_DIR`,
+`CARDPUTER_REMOTE_TMP`, `CARDPUTER_ROWS`, `CARDPUTER_COLS`); zie
+`AGENTS.md`. SSH-sleutelauthenticatie is eenmalig ingesteld vanaf de
+uConsole. In Slave-mode gebruik je `adb-build.sh`/`adb-run.sh`.
 
 ## Referentie
 
 `reference/gps-uconsole.c` is een kopie van `/home/erik/C/gps/gps.c`. Die code
 gebruikt gpsd/libgps en is nuttig voor de ECEF-conversie, data-verversing en
 UI-stijl. Hij is **niet** zonder meer geschikt voor de Cardputer: gpsd en
-libgps ontbreken daar en de GPS-hardware is niet bevestigd.
-
-## Volgende stap
-
-Kies samen met de gebruiker een echte GPS-bron (externe UART-module op
-`/dev/ttyS0`, gpsd via het netwerk, of iets anders) en sluit die aan op
-de bestaande NMEA-parser in `gps_source_poll()`. Werk daarna de
-Makefile, documentatie en testprocedure bij.
+libgps ontbreken daar.

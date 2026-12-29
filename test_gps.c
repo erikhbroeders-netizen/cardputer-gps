@@ -40,7 +40,7 @@ int main(void)
         check("state blijft leeg na weigering", st2.have_fix == 0);
     }
 
-    /* 3. Status V (void/geen fix) moet geweigerd worden. */
+    /* 3. Status V (void/geen fix) geeft NMEA_NOFIX, zonder fix in state. */
     {
         struct gps_state st3 = {0};
         /* zelf checksum berekend voor deze regel */
@@ -51,8 +51,24 @@ int main(void)
         for (p = regel + 1; *p; p++)
             sum ^= (unsigned char)*p;
         snprintf(buf, sizeof buf, "%s*%02X\r\n", regel, sum);
-        check("status V (geen fix) wordt geweigerd",
-              nmea_parse_rmc(buf, &st3) == 0 && st3.have_fix == 0);
+        check("status V geeft NMEA_NOFIX",
+              nmea_parse_rmc(buf, &st3) == NMEA_NOFIX);
+        check("state blijft zonder fix na V", st3.have_fix == 0);
+    }
+
+    /* 3b. Echte regel van de u-blox M8 (opgevangen van /dev/ttyACM0). */
+    {
+        struct gps_state st3b = {0};
+        int r = nmea_parse_rmc(
+            "$GNRMC,100908.00,A,5056.93623,N,00445.06035,E,0.019,,291226,,,A,V*1E",
+            &st3b);
+        check("echte M8-regel geeft NMEA_FIX", r == NMEA_FIX);
+        check("M8 breedte 50 56.93623 N = 50.948937 NB",
+              fabs(st3b.latitude - 50.948937) < 1e-5);
+        check("M8 lengte 004 45.06035 E = 4.751006 OL",
+              fabs(st3b.longitude - 4.751006) < 1e-5);
+        check("M8 tijd 10:09:08 UTC op 29-12-2026",
+              st3b.have_time && st3b.utc == 1798538948);
     }
 
     /* 4. Zuid/west-halfrond moet negatief worden. */

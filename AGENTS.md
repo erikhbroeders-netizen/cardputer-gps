@@ -5,18 +5,30 @@
 Bouw een native C-programma `gps.c` dat op de Cardputer Zero draait en GPS-
 gegevens in een compact ncurses-venster toont.
 
-**Huidige staat: SIMULATIE-modus.** Onderzoek (29-12-2026) wees uit dat er
-geen GPS-module in de Cardputer Zero zit: niets op I2C (wel es8390 audio,
-rx8130 RTC, tca8418 toetsenbord, m5ioe1 IO-expander, bq27220 fuel gauge,
-bmi270 IMU, imx219 camera), niets op USB, en `/dev/ttyS0` is stil op alle
-gangbare GPS-baudrates (4800 t/m 115200). De PL011-UART (ttyAMA1) is bezet
-door Bluetooth; de Grove-poort is alleen GPIO4 + 5V.
+**Huidige staat: ECHTE GPS werkt.** De GPS-bron is een u-blox M8
+(UBX-M8030, firmware SPG 3.01) aan de USB-A poort van de Cardputer.
+Onderzoek (29-12-2026) wees eerder uit dat er geen ingebouwde GPS in de
+Cardputer Zero zit: niets op I2C (wel es8390 audio, rx8130 RTC, tca8418
+toetsenbord, m5ioe1 IO-expander, bq27220 fuel gauge, bmi270 IMU, imx219
+camera), en `/dev/ttyS0` is stil op alle gangbare GPS-baudrates. De
+PL011-UART (ttyAMA1) is bezet door Bluetooth; de Grove-poort is alleen
+GPIO4 + 5V.
 
-Daarom genereert `gps_source_poll()` nu nep-$GPRMC-regels (max. 1/sec,
-positie in een cirkeltje) die door een **echte NMEA-parser**
-(`nmea_parse_rmc`, met checksum-controle) gaan. Het scherm labelt dit
-overal in geel als SIMULATIE. `test_gps.c` test de parser (make test).
-Er zijn geen GPS-coordinaten verzonnen buiten deze gelabelde simulatie.
+`gps_source_poll()` leest nu niet-blokkeerend van `/dev/ttyACM0`,
+verzamelt complete NMEA-regels en voert die aan de **echte NMEA-parser**
+(`nmea_parse_rmc`, met checksum-controle). Getest met een echte fix
+(50,948937 NB / 4,751006 OL op 29-12-2026, 1 Hz). Het programma meldt in
+het Nederlands: geen fix (status V), verouderde data (>5 s zonder RMC) en
+een ontbrekende of verloren poort (met herverbindpoging elke 2 s).
+
+Simulatie is behouden als `./gps sim` (duidelijk in geel gelabeld); een
+ander apparaatpad kan als argument worden meegegeven. `test_gps.c` test
+de parser inclusief een echte opgevangen M8-regel (`make test`).
+
+**Let op bij het openen van de poort:** de M8 reset dan even (boot-
+teksten `$GNTXT...`, soms een korte USB-herenumeratie met een
+tijdelijke "GPS-poort verloren"-melding); na enkele seconden is de data
+er weer dankzij hot-start. Dit is normaal gedrag.
 
 `reference/gps-uconsole.c` is een kopie van `/home/erik/C/gps/gps.c`. Dit is
 alleen een referentie en wordt niet door de Makefile gebouwd. Het origineel
@@ -26,15 +38,22 @@ horen bij de uConsole; ze zijn niet bewezen aanwezig op de Cardputer.
 
 ## Gecontroleerde Cardputer-omgeving
 
-- Debian 13, `aarch64`.
+- Debian 13, `aarch64` (Raspberry Pi Compute Module 0 aan boord).
 - GCC/cc 14.2.0, Make 4.4.1, GDB en pkg-config zijn aanwezig.
 - `libc6-dev` en `libncurses-dev 6.5` zijn geïnstalleerd.
-- Een compileer- en linktest met `-Wall -Wextra -O2 -lncurses` is geslaagd.
 - `gpsd`, `gpspipe`, `cgps`, `libgps-dev` en `libgps30` zijn **niet**
   geïnstalleerd.
+- GPS-ontvanger: u-blox M8 aan USB-A, zichtbaar als
+  `ID 1546:01a8 U-Blox AG [u-blox 8]` en `/dev/ttyACM0` (cdc_acm),
+  alleen in **Host-mode** van de schuifschakelaar. NMEA op 1 Hz;
+  ondersteunt GPS/GLO/GAL/BDS + SBAS/QZSS; `ANTSTATUS=OK`.
+- De USB-A poort en USB-C2 delen één dwc2-controller (`otg`): in
+  Slave-mode werkt ADB naar de uConsole, in Host-mode werkt de USB-A
+  poort als host (o.a. de M8 en een interne USB-LAN-adapter eth0).
 - `/dev/ttyS0` is de mini-UART (GPIO14/15, `enable_uart=1`), zonder getty;
-  onderzoek wees uit dat er niets aan hangt (stil op alle gangbare
-  GPS-baudrates). De PL011-UART is in gebruik door Bluetooth.
+  er hangt niets aan. De PL011-UART is in gebruik door Bluetooth.
+- WiFi is up (`wlan0`, momenteel 192.168.129.58/23) en `sshd` draait;
+  SSH-sleutelauthenticatie vanaf de uConsole is ingesteld voor `rogier`.
 - Het beoogde scherm is circa 320×170 pixels. Test de interface via een
   terminal van 45×10 tekens (`stty size` geeft "10 45"); het venster is 44×10.
 
@@ -46,37 +65,35 @@ Projectmap op de uConsole:
 /home/erik/Cardputer/C/gps
 ```
 
-Lokaal bouwen, wanneer de lokale ncurses-ontwikkelbestanden aanwezig zijn:
+Lokaal bouwen en de parser testen:
 
 ```sh
 make clean && make
+make test
 ```
 
-Native bouwen op de Cardputer:
+Native bouwen op de Cardputer — **Host-mode** (aanbevolen, GPS werkt dan):
+
+```sh
+./ssh-build.sh
+./ssh-run.sh          # eventueel: ./ssh-run.sh sim
+```
+
+**Slave-mode** (ADB werkt, GPS niet):
 
 ```sh
 ./adb-build.sh
-```
-
-Interactief starten:
-
-```sh
 ./adb-run.sh
 ```
 
-De scripts gebruiken standaard:
-
-- ADB-apparaat `CardputerZero-7a6a3f12`;
-- remote map `/home/rogier/Cardputer/C/gps`;
-- remote gebruiker `rogier`;
-- remote TMPDIR `/home/rogier/.cache/tmp`; de scripts maken die map automatisch aan;
-- terminal 45×10 en `TERM=xterm-256color`.
-
-Overschrijf deze standaardwaarden indien nodig met `CARDPUTER_DEVICE`,
-`CARDPUTER_REMOTE_DIR`, `CARDPUTER_REMOTE_TMP`, `CARDPUTER_ROWS`,
-`CARDPUTER_COLS` en `ADB`. `adb-build.sh` pusht momenteel `gps.c` en
-`Makefile`; breid dat script en de Makefile uit wanneer er extra bronbestanden
-bij komen.
+De SSH-scripts gebruiken standaard `rogier@192.168.129.58`, remote map
+`/home/rogier/Cardputer/C/gps`, remote TMPDIR `/home/rogier/.cache/tmp`
+en terminal 45×10 met `TERM=xterm-256color`. Overschrijf desgewenst met
+`CARDPUTER_SSH_HOST`, `CARDPUTER_REMOTE_DIR`, `CARDPUTER_REMOTE_TMP`,
+`CARDPUTER_ROWS`, `CARDPUTER_COLS`, `SSH` en `SCP`. De ADB-scripts
+gebruiken `CARDPUTER_DEVICE` (standaard `CardputerZero-7a6a3f12`) en `ADB`.
+`ssh-build.sh` pusht `gps.c`, `Makefile` en `test_gps.c`; breid dit uit
+wanneer er extra bronbestanden bij komen.
 
 ## Verplichte stijl en grenzen
 
@@ -94,20 +111,18 @@ bij komen.
 - Beweer nooit dat GPS werkt zonder een echte test met echte data. Een
   simulatie moet duidelijk als simulatie zijn gelabeld.
 
-## Keuzes die eerst opgelost moeten worden
+## Open keuzes en aandachtspunten
 
-1. **GPS-bron:** voor nu is een duidelijk gelabelde **simulatie** gekozen
-   (geimplementeerd). Voor een echte bron zijn de opties: externe
-   UART-GPS-module op `/dev/ttyS0` (GPIO14/15; eerst nagaan of die pinnen
-   op de PCB naar buiten zijn gebracht), gpsd op de uConsole via het
-   netwerk, of een USB-ontvanger (lastig: USB wordt door ADB/dwc2 gebruikt).
-2. **Protocol:** de parser verwerkt nu NMEA-RMC; bij serieel ook baudrate
-   en toegangsrechten voor `rogier` vaststellen. UBX of gpsd-JSON vraagt
-   een andere parser.
-3. **Afhankelijkheden:** als voor `libgps` wordt gekozen, zijn expliciet
-   toestemming voor installatie en een aangepaste `LDLIBS` met `-lgps` nodig.
-4. **Data en scherm:** welke velden zijn essentieel op 45×10, hoe vaak wordt
-   ververst en hoe worden verouderde of ongeldige data getoond?
+1. **Extra NMEA-regels:** de parser verwerkt nu alleen RMC. GGA (fix-
+   kwaliteit, satellietaantal, HDOP) en GSV (satellieten in beeld) zijn
+   beschikbaar in de datastroom en kunnen desgewenst worden toegevoegd.
+2. **UBX-protocol:** de M8 supports ook binair UBX; dat vraagt een andere
+   parser maar geeft meer informatie (bijv. navigatie-status).
+3. **Reset-bij-openen:** de M8 reset bij het openen van /dev/ttyACM0.
+   Overweeg bij vervolgwerk een "even wachten"-melding in plaats van
+   meteen een rode poortmelding te tonen.
+4. **Data en scherm:** welke extra velden zijn essentieel op 45×10, hoe
+   vaak wordt ververst en hoe worden verouderde data getoond?
 
 Begin niet met het klakkeloos overnemen van de uConsole-code: die kan zonder
 aanpassingen niet bouwen op de Cardputer en kan de verkeerde hardware
@@ -116,10 +131,10 @@ aanspreken.
 ## Definitie van klaar
 
 - `make clean && make` voltooit zonder waarschuwingen.
-- `./adb-build.sh` bouwt native als `rogier` op de Cardputer.
-- `./adb-run.sh` start interactief en q/ESC sluiten netjes af.
-- De gekozen GPS-bron is getest met echte data, of een simulatie is duidelijk
-  als zodanig gelabeld.
+- `make test` slaagt (inclusief de echte M8-testregel).
+- `./ssh-build.sh` bouwt native als `rogier` op de Cardputer.
+- `./ssh-run.sh` start interactief en q/ESC sluiten netjes af.
+- De GPS-bron is getest met echte data (gedaan: fix op 29-12-2026).
 - Verouderde/ongeldige data en ontbrekende hardware geven een Nederlandse
   fout- of waarschuwingsmelding.
 - README en projectdocumentatie zijn bijgewerkt met de gemaakte keuzes.

@@ -1,37 +1,52 @@
 /*
- * gps.c -- GPS voor de Cardputer Zero, momenteel in SIMULATIE-modus.
+ * gps.c -- GPS voor de Cardputer Zero met een u-blox M8 ontvanger.
  *
- * Toont GPS-coordinaten, datum en tijd in een compact ncurses-venster.
+ * Toont GPS-coordinaten, datum en tijd in een compact ncurses-venster
+ * (44x10, passend op het 45x10-scherm van de Cardputer).
  *
- * BELANGRIJK: er is (nog) geen GPS-ontvanger in de Cardputer Zero
- * aangetroffen (onderzoek: niets op I2C, USB of /dev/ttyS0).  De
- * huidige GPS-bron is daarom een SIMULATIE: gps_source_poll()
- * genereert zelf nep-$GPRMC-regels die door dezelfde parser gaan als
- * straks de echte seriele data.  Alle getoonde waarden zijn nep-data;
- * dat staat ook op het scherm (geel "SIMULATIE").
+ * GPS-bron: een u-blox M8 (UBX-M8030) aan de USB-A poort van de
+ * Cardputer.  Die poort werkt alleen in Host-mode (schuifschakelaar);
+ * de ontvanger verschijnt dan als /dev/ttyACM0 en stuurt NMEA-regels
+ * op 1 Hz.  Let op: bij het openen van de poort reset de M8 even
+ * (boot-teksten $GNTXT...), daarna komt de data vanzelf op gang.
  *
- * De NMEA-parser (nmea_parse_rmc) is echt en herbruikbaar voor een
- * latere seriele bron op /dev/ttyS0.  Gebruik nooit verzonnen
- * coordinaten buiten deze uitdrukkelijk gelabelde simulatie.
+ * De NMEA-parser (nmea_parse_rmc) controleert de checksum en verwerkt
+ * $--RMC-regels van elke talker (GP, GN, ...).
+ *
+ * Simulatie: start met "./gps sim" voor een duidelijk gelabelde
+ * nep-bron (handig zonder hardware).  Geef een ander apparaatpad op
+ * als argument, bijv. "./gps /dev/ttyACM1".
  *
  * Bouwen:  make
- * Starten: ./gps
+ * Starten: ./gps            (echte GPS via /dev/ttyACM0)
+ *          ./gps sim        (simulatie)
  * Stoppen: q of ESC
  */
 
 #define _POSIX_C_SOURCE 200809L
 #define _DEFAULT_SOURCE
 
+#include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <termios.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <ncurses.h>
 
+#define GPS_DEVICE     "/dev/ttyACM0"
+#define STALE_SECONDS  5       /* na zoveel seconden zonder RMC: verouderd */
+#define REOPEN_SECONDS 2       /* zo vaak proberen we een ontbrekende poort */
+
 /* Kleurparen volgens de voorkeur van de gebruiker. */
 enum { PAIR_LABEL = 1, PAIR_OK, PAIR_WARN, PAIR_ERR };
+
+/* Resultaat van nmea_parse_rmc(). */
+enum { NMEA_IGNORED = 0, NMEA_FIX = 1, NMEA_NOFIX = 2 };
 
 struct gps_state {
     int have_fix;
@@ -40,7 +55,21 @@ struct gps_state {
     int have_time;
     time_t utc;
     int simulated;          /* 1 = waarden komen uit de simulatie */
+    int port_ok;            /* 1 = de seriele poort is open */
+    int stale;              /* 1 = laatste data is verouderd */
+    time_t last_rmc;        /* tijdstip van de laatste RMC-regel (ook V) */
+    const char *device;     /* apparaatpad van de GPS-bron */
     const char *status;
+};
+
+struct gps_source {
+    int sim_mode;
+    const char *device;
+    int fd;
+    char line[160];         /* opvangbuffer voor een NMEA-regel */
+    size_t len;
+    time_t last_open_try;
+    time_t last_sim;
 };
 
 /*
@@ -87,8 +116,11 @@ static double nmea_to_degrees(const char *field, char hemi)
 
 /*
  * Parseer een $--RMC-regel in state (elke talker: GP, GN, GL, ...).
- * Geeft 1 terug bij een geldige fix, 0 bij een ongeldige regel of
- * status "V" (void/geen fix).  Bij 0 blijft state ongemoeid.
+ *
+ * Geeft NMEA_FIX bij een geldige fix, NMEA_NOFIX bij een geldige regel
+ * met status "V" (void: ontvanger zoekt nog), en NMEA_IGNORED bij een
+ * ongeldige regel of een ander zinstype.  Bij NMEA_IGNORED en
+ * NMEA_NOFIX blijft state ongemoeid.
  *
  * Formaat: $GPRMC,tijd,A,lat,N,lon,E,snelheid,koers,datum,,,A*hh
  */
@@ -104,11 +136,11 @@ static int nmea_parse_rmc(const char *sentence, struct gps_state *state)
     struct tm tm = {0};
 
     if (!nmea_checksum_ok(sentence))
-        return 0;
+        return NMEA_IGNORED;
 
     len = strlen(sentence);
     if (len >= sizeof buf)
-        return 0;
+        return NMEA_IGNORED;
     memcpy(buf, sentence, len + 1);
 
     p = strchr(buf, '*');
@@ -124,16 +156,16 @@ static int nmea_parse_rmc(const char *sentence, struct gps_state *state)
         }
     }
     if (n < 10)
-        return 0;
+        return NMEA_IGNORED;
     if (strlen(f[0]) < 3 || strcmp(f[0] + 2, "RMC") != 0)
-        return 0;
-    if (f[2][0] != 'A')             /* 'V' = void: geen fix */
-        return 0;
+        return NMEA_IGNORED;
+    if (f[2][0] != 'A')
+        return NMEA_NOFIX;          /* 'V' = void: nog geen fix */
 
     lat = nmea_to_degrees(f[3], f[4][0]);
     lon = nmea_to_degrees(f[5], f[6][0]);
     if (isnan(lat) || isnan(lon))
-        return 0;
+        return NMEA_IGNORED;
 
     /* Datum en tijd (UTC) omzetten naar time_t. */
     if (sscanf(f[1], "%2d%2d%2d", &hh, &mm, &ss) == 3 &&
@@ -151,7 +183,44 @@ static int nmea_parse_rmc(const char *sentence, struct gps_state *state)
     state->latitude = lat;
     state->longitude = lon;
     state->have_fix = 1;
-    return 1;
+    return NMEA_FIX;
+}
+
+/*
+ * Verwerk een complete NMEA-regel van de echte ontvanger.
+ */
+static void process_line(struct gps_state *state, const char *line)
+{
+    int r = nmea_parse_rmc(line, state);
+
+    if (r == NMEA_FIX) {
+        state->last_rmc = time(NULL);
+        state->stale = 0;
+        state->status = "GPS-ontvanger actief";
+    } else if (r == NMEA_NOFIX) {
+        state->last_rmc = time(NULL);
+        state->have_fix = 0;
+        state->stale = 0;
+        state->status = "Zoekt satellieten...";
+    }
+    /* Andere regeltypes (TXT, GGA, GSV, ...) negeren we hier. */
+}
+
+/*
+ * Open de seriele poort in raw mode, niet-blokkeerend.
+ */
+static int open_gps_port(const char *device)
+{
+    int fd = open(device, O_RDONLY | O_NOCTTY | O_NONBLOCK);
+    struct termios tio;
+
+    if (fd < 0)
+        return -1;
+    if (tcgetattr(fd, &tio) == 0) {
+        cfmakeraw(&tio);
+        (void)tcsetattr(fd, TCSANOW, &tio);
+    }
+    return fd;
 }
 
 /*
@@ -182,8 +251,8 @@ static void degrees_to_nmea(double deg, int width, char pos, char neg,
  *
  * Genereer een nep-$GPRMC-regel met correcte checksum.  De positie
  * beweegt in een cirkeltje van circa 50 m rond een vast punt, zodat
- * verversing en parser goed te testen zijn.  De regel gaat door
- * nmea_parse_rmc(), precies zoals straks echte seriele data.
+ * verversing en parser goed te testen zijn.  Alleen actief met
+ * "./gps sim"; het scherm labelt dit overal in geel als SIMULATIE.
  */
 static void simulate_rmc(char *buf, size_t size, time_t now)
 {
@@ -218,26 +287,89 @@ static void simulate_rmc(char *buf, size_t size, time_t now)
 }
 
 /*
- * GPS-bron: SIMULATIE (uitdrukkelijk geen echte ontvanger).
+ * GPS-bron: echte u-blox M8 via /dev/ttyACM0 (of "./gps sim").
  *
- * Genereert maximaam een nep-regel per seconde en voert die aan de
- * echte NMEA-parser.  Vervang dit later door het lezen van de gekozen
- * hardware (bijv. /dev/ttyS0) en voer de regels aan dezelfde parser.
+ * Leest niet-blokkeerend, verzamelt complete regels en voert die aan
+ * de NMEA-parser.  Een ontbrekende poort wordt elke REOPEN_SECONDS
+ * opnieuw geprobeerd; zonder RMC-regels langer dan STALE_SECONDS wordt
+ * de data als verouderd gemarkeerd.
  */
-static void gps_source_poll(struct gps_state *state)
+static void gps_source_poll(struct gps_state *state, struct gps_source *src)
 {
-    static time_t last_sim = 0;
     time_t now = time(NULL);
-    char sentence[96];
 
-    if (now == last_sim)
+    if (src->sim_mode) {
+        char sentence[96];
+
+        if (now == src->last_sim)
+            return;
+        src->last_sim = now;
+        simulate_rmc(sentence, sizeof sentence, now);
+        if (nmea_parse_rmc(sentence, state) == NMEA_FIX) {
+            state->simulated = 1;
+            state->port_ok = 1;
+            state->last_rmc = now;
+            state->status = "SIMULATIE (nep-data)";
+        }
         return;
-    last_sim = now;
+    }
 
-    simulate_rmc(sentence, sizeof sentence, now);
-    if (nmea_parse_rmc(sentence, state)) {
-        state->simulated = 1;
-        state->status = "SIMULATIE (nep-data)";
+    /* Echte seriele bron. */
+    if (src->fd < 0) {
+        if (now - src->last_open_try >= REOPEN_SECONDS) {
+            src->last_open_try = now;
+            src->fd = open_gps_port(src->device);
+            src->len = 0;
+        }
+        if (src->fd < 0) {
+            state->port_ok = 0;
+            state->status = "GPS-poort niet gevonden";
+            return;
+        }
+        state->port_ok = 1;
+        if (state->last_rmc == 0)
+            state->status = "Wachten op GPS-data...";
+    }
+
+    for (;;) {
+        char buf[256];
+        ssize_t n = read(src->fd, buf, sizeof buf);
+        ssize_t i;
+
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+            break;                      /* even geen data */
+        if (n <= 0) {
+            /* Leesfout (bijv. ontvanger losgekoppeld): opnieuw proberen. */
+            close(src->fd);
+            src->fd = -1;
+            state->port_ok = 0;
+            state->status = "GPS-poort verloren";
+            break;
+        }
+        for (i = 0; i < n; i++) {
+            char c = buf[i];
+
+            if (c == '\n') {
+                if (src->len > 0) {
+                    if (src->line[src->len - 1] == '\r')
+                        src->len--;
+                    src->line[src->len] = '\0';
+                    process_line(state, src->line);
+                    src->len = 0;
+                }
+            } else if (src->len < sizeof src->line - 1) {
+                src->line[src->len++] = c;
+            } else {
+                src->len = 0;           /* regel te lang: weggooien */
+            }
+        }
+    }
+
+    /* Verouderde data detecteren. */
+    if (state->last_rmc > 0 && now - state->last_rmc > STALE_SECONDS &&
+        !state->stale) {
+        state->stale = 1;
+        state->status = "Data verouderd!";
     }
 }
 
@@ -247,10 +379,18 @@ static void draw_screen(const struct gps_state *state)
      * venster is 44x10 zodat het net met een marge past. */
     const int W = 44;
     const int H = 10;
-    /* Een gesimuleerde fix is nooit "OK" (groen): geel = waarschuwing. */
-    int value_pair = (state->have_fix && !state->simulated)
-                         ? PAIR_OK : PAIR_WARN;
+    int value_pair;
     WINDOW *win;
+
+    /* Kleurkeuze: groen alleen bij een echte, verse fix. */
+    if (state->simulated)
+        value_pair = PAIR_WARN;
+    else if (!state->port_ok)
+        value_pair = PAIR_ERR;
+    else if (state->stale)
+        value_pair = PAIR_WARN;
+    else
+        value_pair = state->have_fix ? PAIR_OK : PAIR_WARN;
 
     erase();
     wnoutrefresh(stdscr);
@@ -287,13 +427,23 @@ static void draw_screen(const struct gps_state *state)
                   state->latitude >= 0.0 ? "NB" : "ZB");
         mvwprintw(win, 4, 16, "%9.6f %s", fabs(state->longitude),
                   state->longitude >= 0.0 ? "OL" : "WL");
-        mvwprintw(win, 7, 16, "%s",
-                  state->simulated ? "simulatie" : "geldig");
     } else {
         mvwprintw(win, 3, 16, "(geen fix)");
         mvwprintw(win, 4, 16, "(geen fix)");
-        mvwprintw(win, 7, 16, "wachten...");
     }
+
+    if (state->simulated)
+        mvwprintw(win, 7, 16, "simulatie");
+    else if (!state->port_ok)
+        mvwprintw(win, 7, 16, "geen poort");
+    else if (state->stale)
+        mvwprintw(win, 7, 16, "verouderd");
+    else if (state->have_fix)
+        mvwprintw(win, 7, 16, "geldig");
+    else if (state->last_rmc > 0)
+        mvwprintw(win, 7, 16, "geen fix");
+    else
+        mvwprintw(win, 7, 16, "wachten...");
     wattroff(win, COLOR_PAIR(value_pair));
 
     if (state->have_time) {
@@ -314,12 +464,24 @@ static void draw_screen(const struct gps_state *state)
         mvwprintw(win, 6, 16, "--:--:-- / --:--:--");
     }
 
-    wattron(win, COLOR_PAIR(PAIR_WARN));
-    if (state->simulated)
+    /* Waarschuwings- of inforegel onderin het venster. */
+    if (state->simulated) {
+        wattron(win, COLOR_PAIR(PAIR_WARN));
         mvwprintw(win, 8, 2, "SIMULATIE - geen echte GPS!");
-    else
-        mvwprintw(win, 8, 2, "GPS-bron nog te kiezen");
-    wattroff(win, COLOR_PAIR(PAIR_WARN));
+        wattroff(win, COLOR_PAIR(PAIR_WARN));
+    } else if (!state->port_ok) {
+        wattron(win, COLOR_PAIR(PAIR_ERR));
+        mvwprintw(win, 8, 2, "GPS-poort niet gevonden!");
+        wattroff(win, COLOR_PAIR(PAIR_ERR));
+    } else if (state->stale) {
+        wattron(win, COLOR_PAIR(PAIR_ERR));
+        mvwprintw(win, 8, 2, "GEEN DATA - controleer GPS!");
+        wattroff(win, COLOR_PAIR(PAIR_ERR));
+    } else {
+        wattron(win, COLOR_PAIR(PAIR_LABEL));
+        mvwprintw(win, 8, 2, "Bron: %.32s", state->device);
+        wattroff(win, COLOR_PAIR(PAIR_LABEL));
+    }
 
     /* Afsluithint op de onderste kaderlijn, om rijen te besparen. */
     mvwprintw(win, H - 1, 2, " q/ESC = afsluiten ");
@@ -329,12 +491,21 @@ static void draw_screen(const struct gps_state *state)
     delwin(win);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     struct gps_state state = {0};
+    struct gps_source src = { .fd = -1, .device = GPS_DEVICE };
     int running = 1;
 
-    state.status = "Nog geen GPS-data";
+    /* Argumenten: "sim" voor simulatie, anders een apparaatpad. */
+    if (argc > 1 && strcmp(argv[1], "sim") == 0)
+        src.sim_mode = 1;
+    else if (argc > 1)
+        src.device = argv[1];
+
+    state.device = src.device;
+    state.status = src.sim_mode ? "SIMULATIE start..."
+                                : "Wachten op GPS-data...";
 
     initscr();
     cbreak();
@@ -360,11 +531,13 @@ int main(void)
         if (ch == 'q' || ch == 'Q' || ch == 27)
             running = 0;
 
-        gps_source_poll(&state);
+        gps_source_poll(&state, &src);
         draw_screen(&state);
         napms(250);
     }
 
+    if (src.fd >= 0)
+        close(src.fd);
     endwin();
     return EXIT_SUCCESS;
 }
