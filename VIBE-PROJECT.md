@@ -22,7 +22,7 @@ te compileren en het programma interactief te testen.
   plus een `test`-target.
 - `adb-build.sh`: pusht `gps.c` en `Makefile` naar
   `/home/rogier/Cardputer/C/gps` en bouwt daar als gebruiker `rogier`.
-- `adb-run.sh`: start remote via `adb shell -t`, standaard op 40×17.
+- `adb-run.sh`: start remote via `adb shell -t`, standaard op 45×10.
 - `reference/gps-uconsole.c`: kopie van `/home/erik/C/gps/gps.c`, alleen als
   referentie; niet standaard gebouwd.
 
@@ -40,7 +40,8 @@ gekozen.
 - `/dev/ttyS0` is de mini-UART (GPIO14/15); onderzoek wees uit dat er niets
   aan hangs (stil op alle gangbare GPS-baudrates). PL011 is bezet door
   Bluetooth.
-- Beoogd scherm: circa 320×170 pixels; test met een terminal van 40×17.
+- Beoogd scherm: circa 320×170 pixels; de terminal is 45×10 tekens
+  (`stty size`: "10 45"), het venster is 44×10.
 
 ## Werkwijze en beperkingen
 

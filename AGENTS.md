@@ -36,7 +36,7 @@ horen bij de uConsole; ze zijn niet bewezen aanwezig op de Cardputer.
   onderzoek wees uit dat er niets aan hangt (stil op alle gangbare
   GPS-baudrates). De PL011-UART is in gebruik door Bluetooth.
 - Het beoogde scherm is circa 320×170 pixels. Test de interface via een
-  terminal van 40×17 tekens; de huidige basis gebruikt een venster van 40×15.
+  terminal van 45×10 tekens (`stty size` geeft "10 45"); het venster is 44×10.
 
 ## Build- en testworkflow
 
@@ -70,7 +70,7 @@ De scripts gebruiken standaard:
 - remote map `/home/rogier/Cardputer/C/gps`;
 - remote gebruiker `rogier`;
 - remote TMPDIR `/home/rogier/.cache/tmp`; de scripts maken die map automatisch aan;
-- terminal 40×17 en `TERM=xterm-256color`.
+- terminal 45×10 en `TERM=xterm-256color`.
 
 Overschrijf deze standaardwaarden indien nodig met `CARDPUTER_DEVICE`,
 `CARDPUTER_REMOTE_DIR`, `CARDPUTER_REMOTE_TMP`, `CARDPUTER_ROWS`,
@@ -106,7 +106,7 @@ bij komen.
    een andere parser.
 3. **Afhankelijkheden:** als voor `libgps` wordt gekozen, zijn expliciet
    toestemming voor installatie en een aangepaste `LDLIBS` met `-lgps` nodig.
-4. **Data en scherm:** welke velden zijn essentieel op 40×17, hoe vaak wordt
+4. **Data en scherm:** welke velden zijn essentieel op 45×10, hoe vaak wordt
    ververst en hoe worden verouderde of ongeldige data getoond?
 
 Begin niet met het klakkeloos overnemen van de uConsole-code: die kan zonder
