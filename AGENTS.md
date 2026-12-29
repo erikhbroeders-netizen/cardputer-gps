@@ -100,7 +100,12 @@ wanneer er extra bronbestanden bij komen.
 
 - Gebruik de C-stijl van `/home/erik/C/gps/gps.c` en de gebruikersvoorkeuren in
   `/home/erik/.vibe/AGENTS.md`.
-- Bouw de interface met ncurses, `box()` en een gecentreerd venster.
+- Bouw de interface met ncurses en een gecentreerd venster.
+- **Uitzondering op box():** de CLI-terminal van de Cardputer kent de
+  ACS-kadertekens en de REP-escape niet. Teken het kader met ASCII
+  (`+`, `-`, `|`) zoals `draw_frame()` in `gps.c`; gebruik
+  `TERM=cardputer` (eigen terminfo-entry, bron: `cardputer.ti` in deze
+  repo, geïnstalleerd als `~rogier/.terminfo/c/cardputer`).
 - Gebruik cyaan voor labels, groen voor OK, geel voor waarschuwingen en rood
   voor fouten. Gebruik Nederlandse labels en meldingen.
 - Sluit af met **q** en **ESC** en vermeld beide onderin het venster.

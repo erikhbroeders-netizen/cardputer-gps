@@ -374,6 +374,31 @@ static void gps_source_poll(struct gps_state *state, struct gps_source *src)
     }
 }
 
+/*
+ * Teken het kader met gewone ASCII-tekens (+, - en |).
+ *
+ * Bewust géén box()/ACS-line-drawing: de CLI-terminal van de
+ * Cardputer kent die grafische tekens niet (ze verschijnen als
+ * letters l, q, k, x, m, j).  Plain ASCII werkt op elk font.
+ */
+static void draw_frame(WINDOW *win, int W, int H)
+{
+    int i;
+
+    mvwaddch(win, 0, 0, '+');
+    mvwaddch(win, 0, W - 1, '+');
+    mvwaddch(win, H - 1, 0, '+');
+    mvwaddch(win, H - 1, W - 1, '+');
+    for (i = 1; i < W - 1; i++) {
+        mvwaddch(win, 0, i, '-');
+        mvwaddch(win, H - 1, i, '-');
+    }
+    for (i = 1; i < H - 1; i++) {
+        mvwaddch(win, i, 0, '|');
+        mvwaddch(win, i, W - 1, '|');
+    }
+}
+
 static void draw_screen(const struct gps_state *state)
 {
     /* Het Cardputer-scherm is 45x10 tekens (stty size: "10 45"); het
@@ -406,7 +431,7 @@ static void draw_screen(const struct gps_state *state)
     win = newwin(H, W, (LINES - H) / 2, (COLS - W) / 2);
     if (win == NULL)
         return;
-    box(win, 0, 0);
+    draw_frame(win, W, H);
 
     /* Titel in een uitsparing in de bovenlijn, gecentreerd. */
     wattron(win, COLOR_PAIR(PAIR_LABEL) | A_BOLD);
@@ -422,15 +447,15 @@ static void draw_screen(const struct gps_state *state)
     wattroff(win, COLOR_PAIR(PAIR_LABEL));
 
     wattron(win, COLOR_PAIR(value_pair));
-    mvwprintw(win, 1, 16, "%.27s", state->status);
+    mvwprintw(win, 1, 18, "%.25s", state->status);
     if (state->have_fix) {
-        mvwprintw(win, 2, 16, "%9.6f %s", fabs(state->latitude),
+        mvwprintw(win, 2, 18, "%9.6f %s", fabs(state->latitude),
                   state->latitude >= 0.0 ? "NB" : "ZB");
-        mvwprintw(win, 3, 16, "%9.6f %s", fabs(state->longitude),
+        mvwprintw(win, 3, 18, "%9.6f %s", fabs(state->longitude),
                   state->longitude >= 0.0 ? "OL" : "WL");
     } else {
-        mvwprintw(win, 2, 16, "(geen fix)");
-        mvwprintw(win, 3, 16, "(geen fix)");
+        mvwprintw(win, 2, 18, "(geen fix)");
+        mvwprintw(win, 3, 18, "(geen fix)");
     }
     wattroff(win, COLOR_PAIR(value_pair));
 
@@ -442,14 +467,14 @@ static void draw_screen(const struct gps_state *state)
         localtime_r(&state->utc, &local_tm);
         gmtime_r(&state->utc, &utc_tm);
         strftime(buffer, sizeof buffer, "%d-%m-%Y", &local_tm);
-        mvwprintw(win, 4, 16, "%s", buffer);
+        mvwprintw(win, 4, 18, "%s", buffer);
         strftime(buffer, sizeof buffer, "%H:%M:%S", &local_tm);
-        mvwprintw(win, 5, 16, "%s / ", buffer);
+        mvwprintw(win, 5, 18, "%s / ", buffer);
         strftime(buffer, sizeof buffer, "%H:%M:%S", &utc_tm);
         wprintw(win, "%s", buffer);
     } else {
-        mvwprintw(win, 4, 16, "-- -- ----");
-        mvwprintw(win, 5, 16, "--:--:-- / --:--:--");
+        mvwprintw(win, 4, 18, "-- -- ----");
+        mvwprintw(win, 5, 18, "--:--:-- / --:--:--");
     }
 
     /* Waarschuwingsregel; blijft leeg als alles in orde is. */

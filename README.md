@@ -78,6 +78,23 @@ worden ingesteld (`CARDPUTER_SSH_HOST`, `CARDPUTER_REMOTE_DIR`,
 `AGENTS.md`. SSH-sleutelauthenticatie is eenmalig ingesteld vanaf de
 uConsole. In Slave-mode gebruik je `adb-build.sh`/`adb-run.sh`.
 
+## Terminal op de Cardputer (belangrijk)
+
+De ingebouwde CLI-terminal van de Cardputer begrijpt de ncurses
+grafische kadertekens (ACS) niet — die verschijnen als letters
+`l q k x m j` — en ook de "repeat-teken"-escape (REP) niet, waardoor
+lange lijnen verdwalen. Daarom:
+
+- `gps.c` tekent het kader met gewone ASCII (`+`, `-`, `|`) via
+  `draw_frame()`, niet met `box()`;
+- er is een eigen terminfo-entry **`cardputer`** (afgeleid van
+  xterm-256color, mét kleuren maar zonder REP/ACS/ech/ich/dl).
+  Geïnstalleerd op de Cardputer als `~rogier/.terminfo/c/cardputer`;
+  de bron staat in deze repo als `cardputer.ti`. Opnieuw installeren:
+  `tic -x cardputer.ti` als gebruiker `rogier` op de Cardputer;
+- `ssh-run.sh` en `adb-run.sh` gebruiken standaard `TERM=cardputer`
+  (aanpasbaar via `CARDPUTER_TERM`).
+
 ## Referentie
 
 `reference/gps-uconsole.c` is een kopie van `/home/erik/C/gps/gps.c`. Die code
