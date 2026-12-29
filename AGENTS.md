@@ -5,9 +5,19 @@
 Bouw een native C-programma `gps.c` dat op de Cardputer Zero draait en GPS-
 gegevens in een compact ncurses-venster toont.
 
-**Belangrijk:** `gps.c` is op dit moment een compileerbare projectbasis, nog
-geen volledige GPS-implementatie. Het toont bewust `(geen fix)` en bevat een
-lege `gps_source_poll()`-stub. Er zijn geen GPS-coördinaten verzonnen.
+**Huidige staat: SIMULATIE-modus.** Onderzoek (29-12-2026) wees uit dat er
+geen GPS-module in de Cardputer Zero zit: niets op I2C (wel es8390 audio,
+rx8130 RTC, tca8418 toetsenbord, m5ioe1 IO-expander, bq27220 fuel gauge,
+bmi270 IMU, imx219 camera), niets op USB, en `/dev/ttyS0` is stil op alle
+gangbare GPS-baudrates (4800 t/m 115200). De PL011-UART (ttyAMA1) is bezet
+door Bluetooth; de Grove-poort is alleen GPIO4 + 5V. De Cardputer-klok loopt
+bovendien een jaar vooruit (RTC staat op 2026).
+
+Daarom genereert `gps_source_poll()` nu nep-$GPRMC-regels (max. 1/sec,
+positie in een cirkeltje) die door een **echte NMEA-parser**
+(`nmea_parse_rmc`, met checksum-controle) gaan. Het scherm labelt dit
+overal in geel als SIMULATIE. `test_gps.c` test de parser (make test).
+Er zijn geen GPS-coordinaten verzonnen buiten deze gelabelde simulatie.
 
 `reference/gps-uconsole.c` is een kopie van `/home/erik/C/gps/gps.c`. Dit is
 alleen een referentie en wordt niet door de Makefile gebouwd. Het origineel
@@ -23,9 +33,9 @@ horen bij de uConsole; ze zijn niet bewezen aanwezig op de Cardputer.
 - Een compileer- en linktest met `-Wall -Wextra -O2 -lncurses` is geslaagd.
 - `gpsd`, `gpspipe`, `cgps`, `libgps-dev` en `libgps30` zijn **niet**
   geïnstalleerd.
-- `/dev/ttyS0` bestaat (`root:dialout`), maar de functie ervan is niet
-  vastgesteld. Ga niet automatisch uit van een GPS-ontvanger en controleer
-  eerst protocol, baudrate en toegangsrechten.
+- `/dev/ttyS0` is de mini-UART (GPIO14/15, `enable_uart=1`), zonder getty;
+  onderzoek wees uit dat er niets aan hangt (stil op alle gangbare
+  GPS-baudrates). De PL011-UART is in gebruik door Bluetooth.
 - Het beoogde scherm is circa 320×170 pixels. Test de interface via een
   terminal van 40×17 tekens; de huidige basis gebruikt een venster van 40×15.
 
@@ -87,10 +97,14 @@ bij komen.
 
 ## Keuzes die eerst opgelost moeten worden
 
-1. **GPS-bron:** ingebouwde/seriële ontvanger op `/dev/ttyS0`, externe
-   USB-ontvanger, gpsd op de uConsole via het netwerk, of een simulatie?
-2. **Protocol:** NMEA, UBX of gpsd-JSON? Bij serieel ook baudrate en
-   toegangsrechten voor `rogier` vaststellen.
+1. **GPS-bron:** voor nu is een duidelijk gelabelde **simulatie** gekozen
+   (geimplementeerd). Voor een echte bron zijn de opties: externe
+   UART-GPS-module op `/dev/ttyS0` (GPIO14/15; eerst nagaan of die pinnen
+   op de PCB naar buiten zijn gebracht), gpsd op de uConsole via het
+   netwerk, of een USB-ontvanger (lastig: USB wordt door ADB/dwc2 gebruikt).
+2. **Protocol:** de parser verwerkt nu NMEA-RMC; bij serieel ook baudrate
+   en toegangsrechten voor `rogier` vaststellen. UBX of gpsd-JSON vraagt
+   een andere parser.
 3. **Afhankelijkheden:** als voor `libgps` wordt gekozen, zijn expliciet
    toestemming voor installatie en een aangepaste `LDLIBS` met `-lgps` nodig.
 4. **Data en scherm:** welke velden zijn essentieel op 40×17, hoe vaak wordt

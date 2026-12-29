@@ -1,5 +1,6 @@
-# Gecompileerde binary
+# Gecompileerde binaries
 gps
+test_gps
 
 # Objectbestanden en backups
 *.o

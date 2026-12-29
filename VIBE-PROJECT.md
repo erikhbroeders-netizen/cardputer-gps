@@ -13,17 +13,23 @@ te compileren en het programma interactief te testen.
 
 ## Wat al klaarstaat
 
-- `gps.c`: compileerbare ncurses-basis met een gecentreerd `box()`-venster,
-  kleuren, Nederlandse labels en afsluiten met q/ESC.
-- `Makefile`: standaard `gcc -Wall -Wextra -O2`, linken met `-lncurses -lm`.
+- `gps.c`: ncurses-venster met een gecentreerd `box()`-kader, kleuren,
+  Nederlandse labels, afsluiten met q/ESC, een **echte NMEA-RMC-parser**
+  (checksum-controle) en een duidelijk als SIMULATIE gelabelde
+  GPS-bron die nep-$GPRMC-regels genereert.
+- `test_gps.c`: testharnas voor de parser (`make test`).
+- `Makefile`: standaard `gcc -Wall -Wextra -O2`, linken met `-lncurses -lm`,
+  plus een `test`-target.
 - `adb-build.sh`: pusht `gps.c` en `Makefile` naar
   `/home/rogier/Cardputer/C/gps` en bouwt daar als gebruiker `rogier`.
 - `adb-run.sh`: start remote via `adb shell -t`, standaard op 40×17.
 - `reference/gps-uconsole.c`: kopie van `/home/erik/C/gps/gps.c`, alleen als
   referentie; niet standaard gebouwd.
 
-De GPS-acquisitie is **nog niet geïmplementeerd**. `gps_source_poll()` is een
-lege stub en het scherm toont bewust geen verzonnen positie.
+Onderzoek wees uit dat de Cardputer Zero **geen GPS-module** heeft
+(niets op I2C/USB/ttyS0; PL011 bezet door Bluetooth). De simulatie is
+dan ook de bewust gekozen tussenstap; een echte bron moet nog worden
+gekozen.
 
 ## Geverifieerde omgeving
 
@@ -31,16 +37,18 @@ lege stub en het scherm toont bewust geen verzonnen positie.
 - GCC 14.2.0, Make 4.4.1, GDB, pkg-config, libc6-dev en libncurses-dev 6.5.
 - Een compileer- en linktest met ncurses is geslaagd.
 - gpsd, gpspipe, cgps en libgps zijn niet geïnstalleerd.
-- `/dev/ttyS0` bestaat, maar is niet als GPS bevestigd. Protocol, baudrate en
-  rechten zijn onbekend.
+- `/dev/ttyS0` is de mini-UART (GPIO14/15); onderzoek wees uit dat er niets
+  aan hangs (stil op alle gangbare GPS-baudrates). PL011 is bezet door
+  Bluetooth.
 - Beoogd scherm: circa 320×170 pixels; test met een terminal van 40×17.
 
 ## Werkwijze en beperkingen
 
 - Reageer in het Nederlands en volg de C/ncurses-stijl in `AGENTS.md`.
 - Lees bestanden vóór het wijzigen; wijzig de referentie niet.
-- Kies eerst samen met de gebruiker de GPS-bron: serieel, USB, gpsd via het
-  netwerk of een duidelijk gelabelde simulatie.
+- Kies samen met de gebruiker een echte GPS-bron (de simulatie is de
+  huidige tussenstap): serieel op /dev/ttyS0, gpsd via het netwerk of iets
+  anders.
 - Installeer geen pakketten, wijzig geen rechten en open geen hardware zonder
   expliciete toestemming.
 - Gebruik geen realistisch lijkende coördinaten in een demomodus zonder die
@@ -50,7 +58,9 @@ lege stub en het scherm toont bewust geen verzonnen positie.
 
 ## Eerste taak voor de agent
 
-Analyseer de bestaande basis en de referentie. Stel een kort plan voor voor
-de GPS-bron en vraag de gebruiker welke hardware/data beschikbaar is. Implementeer
-pas daarna de acquisitie, werk de Makefile en documentatie bij en voer de
-build- en interactieve tests uit.
+Analyseer de bestaande code (UI + NMEA-parser + simulatie) en de referentie.
+Bespreek met de gebruiker welke echte GPS-bron er komt (hardware op
+/dev/ttyS0, gpsd via het netwerk, of iets anders). Sluit die daarna aan op
+de bestaande parser in `gps_source_poll()`, werk de Makefile en
+documentatie bij en voer de build- en interactieve tests uit
+(`make clean && make`, `make test`, `./adb-build.sh`, `./adb-run.sh`).
