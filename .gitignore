@@ -1,0 +1,10 @@
+# Gecompileerde binary
+gps
+
+# Objectbestanden en backups
+*.o
+*~
+*.swp
+
+# ADB/tijdelijke bestanden
+*.tmp
