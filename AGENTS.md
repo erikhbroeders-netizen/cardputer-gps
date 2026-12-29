@@ -3,7 +3,7 @@
 ## Doel en huidige staat
 
 Bouw een native C-programma `gps.c` dat op de Cardputer Zero draait en GPS-
-gegevens in een compact ncurses-venster toont.
+gegevens over het volledige scherm toont, in de huisstijl van ../huisstijl.
 
 **Huidige staat: ECHTE GPS werkt.** De GPS-bron is een u-blox M8
 (UBX-M8030, firmware SPG 3.01) aan de USB-A poort van de Cardputer.
@@ -55,8 +55,9 @@ horen bij de uConsole; ze zijn niet bewezen aanwezig op de Cardputer.
 - WiFi is up (`wlan0`, momenteel 192.168.129.58/23) en `sshd` draait;
   SSH-sleutelauthenticatie vanaf de uConsole is ingesteld voor `rogier`.
 - Het beoogde scherm is circa 320×170 pixels. Test de interface via een
-  terminal van 45×10 tekens (`stty size` geeft "10 45"); het venster is 44×8
-  met de titel in een uitsparing in de bovenlijn.
+  terminal van 45×10 tekens (`stty size` geeft "10 45"); het programma
+  vult het volledige scherm in de huisstijl van ../huisstijl (ASCII-kader,
+  titel en q/ESC-hint als uitsparing in de randen).
 
 ## Build- en testworkflow
 
@@ -100,7 +101,8 @@ wanneer er extra bronbestanden bij komen.
 
 - Gebruik de C-stijl van `/home/erik/C/gps/gps.c` en de gebruikersvoorkeuren in
   `/home/erik/.vibe/AGENTS.md`.
-- Bouw de interface met ncurses en een gecentreerd venster.
+- Bouw de interface met ncurses over het volledige scherm, in de
+  huisstijl van ../huisstijl (zie draw_frame() in gps.c).
 - **Uitzondering op box():** de CLI-terminal van de Cardputer kent de
   ACS-kadertekens en de REP-escape niet. Teken het kader met ASCII
   (`+`, `-`, `|`) zoals `draw_frame()` in `gps.c`; gebruik
@@ -108,7 +110,7 @@ wanneer er extra bronbestanden bij komen.
   repo, geïnstalleerd als `~rogier/.terminfo/c/cardputer`).
 - Gebruik cyaan voor labels, groen voor OK, geel voor waarschuwingen en rood
   voor fouten. Gebruik Nederlandse labels en meldingen.
-- Sluit af met **q** en **ESC** en vermeld beide onderin het venster.
+- Sluit af met **q** en **ESC** en vermeld beide in de onderrand.
 - Compileer netjes met `gcc -Wall -Wextra -O2` en benodigde libraries.
 - Lees bestaande bestanden vóór het wijzigen en behoud de referentie en
   ongerelateerde bestanden.

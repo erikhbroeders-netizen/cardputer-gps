@@ -8,14 +8,16 @@ de Cardputer GPS wordt gestart. Lees in de sessie eerst `AGENTS.md`,
 
 Werk in `/home/erik/Cardputer/C/gps` op de uConsole aan het native C-
 programma `gps.c` voor de M5Stack Cardputer Zero, met een compacte
-Nederlandse ncurses-interface (44×8-venster met de titel in de bovenlijn). De Cardputer staat in
+Nederlandse ncurses-interface over het volledige scherm in de huisstijl
+van ../huisstijl. De Cardputer staat in
 **Host-mode**: gebruik `ssh-build.sh` en `ssh-run.sh` (SSH over WiFi) om
 te bouwen en interactief te testen. In Slave-mode zijn de ADB-scripts de
 juiste keuze, maar dan werkt de GPS niet.
 
 ## Wat al klaarstaat
 
-- `gps.c`: ncurses-venster met een gecentreerd `box()`-kader, kleuren,
+- `gps.c`: volledig-scherm ncurses-interface in de huisstijl van
+  ../huisstijl (ASCII-kader, titel en q/ESC-hint in de randen), kleuren,
   Nederlandse labels, afsluiten met q/ESC, een **echte NMEA-RMC-parser**
   (checksum-controle) en een **echte seriële GPS-bron** die
   niet-blokkeerend van `/dev/ttyACM0` leest (u-blox M8 aan USB-A).
@@ -50,7 +52,7 @@ weer (hot-start).
 - `/dev/ttyS0` is de mini-UART (GPIO14/15); er hangt niets aan. PL011 is
   bezet door Bluetooth.
 - Beoogd scherm: circa 320×170 pixels; de terminal is 45×10 tekens
-  (`stty size`: "10 45"), het venster is 44×8.
+  (`stty size`: "10 45"); het programma vult het volledige scherm.
 
 ## Werkwijze en beperkingen
 
