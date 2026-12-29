@@ -105,9 +105,11 @@ wanneer er extra bronbestanden bij komen.
   huisstijl van ../huisstijl (zie draw_frame() in gps.c).
 - **Uitzondering op box():** de CLI-terminal van de Cardputer kent de
   ACS-kadertekens en de REP-escape niet. Teken het kader met ASCII
-  (`+`, `-`, `|`) zoals `draw_frame()` in `gps.c`; gebruik
-  `TERM=cardputer` (eigen terminfo-entry, bron: `cardputer.ti` in deze
-  repo, geïnstalleerd als `~rogier/.terminfo/c/cardputer`).
+  (`+`, `-`, `|`) zoals `draw_frame()` in `gps.c`. Het programma
+  selecteert zelf de terminfo-entry `cardputer` via `newterm()` (met
+  terugval op `$TERM`), zodat het ongeacht de start-omgeving goed
+  rendert; de entry staat in `cardputer.ti` (geïnstalleerd als
+  `~rogier/.terminfo/c/cardputer`).
 - Gebruik cyaan voor labels, groen voor OK, geel voor waarschuwingen en rood
   voor fouten. Gebruik Nederlandse labels en meldingen.
 - Sluit af met **q** en **ESC** en vermeld beide in de onderrand.

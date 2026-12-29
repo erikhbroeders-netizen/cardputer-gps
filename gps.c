@@ -498,6 +498,7 @@ int main(int argc, char **argv)
 {
     struct gps_state state = {0};
     struct gps_source src = { .fd = -1, .device = GPS_DEVICE };
+    SCREEN *scr;
     int running = 1;
 
     /* Argumenten: "sim" voor simulatie, anders een apparaatpad. */
@@ -510,7 +511,21 @@ int main(int argc, char **argv)
     state.status = src.sim_mode ? "SIMULATIE start..."
                                 : "Wachten op GPS-data...";
 
-    initscr();
+    /*
+     * Geef de voorkeur aan de eigen terminfo-entry "cardputer" (die
+     * de REP- en ACS-escapes vermijdt die de CLI-terminal van de
+     * Cardputer niet begrijpt).  Is die entry niet te vinden (bijv.
+     * bij lokaal testen op de uConsole), val dan terug op $TERM.
+     * Zo rendert het programma goed ongeacht hoe het gestart wordt.
+     */
+    scr = newterm("cardputer", stdout, stdin);
+    if (scr == NULL)
+        scr = newterm(NULL, stdout, stdin);
+    if (scr == NULL) {
+        fprintf(stderr, "gps: kan de terminal niet initialiseren.\n");
+        return EXIT_FAILURE;
+    }
+
     cbreak();
     noecho();
     keypad(stdscr, TRUE);
