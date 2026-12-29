@@ -10,8 +10,7 @@ geen GPS-module in de Cardputer Zero zit: niets op I2C (wel es8390 audio,
 rx8130 RTC, tca8418 toetsenbord, m5ioe1 IO-expander, bq27220 fuel gauge,
 bmi270 IMU, imx219 camera), niets op USB, en `/dev/ttyS0` is stil op alle
 gangbare GPS-baudrates (4800 t/m 115200). De PL011-UART (ttyAMA1) is bezet
-door Bluetooth; de Grove-poort is alleen GPIO4 + 5V. De Cardputer-klok loopt
-bovendien een jaar vooruit (RTC staat op 2026).
+door Bluetooth; de Grove-poort is alleen GPIO4 + 5V.
 
 Daarom genereert `gps_source_poll()` nu nep-$GPRMC-regels (max. 1/sec,
 positie in een cirkeltje) die door een **echte NMEA-parser**
